@@ -268,18 +268,6 @@ Returns one object, the latest reading: `wtmp` (water temperature, °C), `record
 
 ## Examples
 
-Spots with low forecast confidence despite plenty of field data, ordered north → south:
-
-```bash
-curl -s https://api.spitcast.com/api/spot > spots.json
-curl -s https://api.spitcast.com/api/spot_forecast_daily_by_day/2025/3/14 \
-| jq --slurpfile spots spots.json '
-    ($spots[0] | map({key: (._id|tostring), value: .field_data_count}) | from_entries) as $fdc
-    | map(select(.warnings > 11 and ($fdc[.spot_id|tostring] // 0) > 15))
-    | sort_by(.coast_order)
-    | .[] | {spot_name, warnings, field_data_count: $fdc[.spot_id|tostring]}'
-```
-
 Best daytime window for every spot on a day:
 
 ```bash
