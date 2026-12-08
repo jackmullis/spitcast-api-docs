@@ -39,7 +39,7 @@ Wind, tide, swell and water-temperature data are per county, and every spot belo
 
 ### Shape (surf quality)
 
-`shape` is Spitcast's quality rating. Values are `0`, `0.5`, `1.0` or `1.5`.
+`shape` is Spitcast's quality rating. Values are `0`, `0.5`, `1.0`, `1.5` or `2.0`.
 
 | Value | Label |
 |---|---|
@@ -66,7 +66,7 @@ When comparing to someone's preferred height, check whether that range overlaps 
 - **Hourly forecast:** `warnings` is a list of the inputs that lacked data that hour, e.g. `["swell", "wind"]`. Empty means full confidence.
 - **Daily forecast:** `warnings` is the **number of local hours (0–24)** that had at least one hourly warning.
 
-Higher means lower confidence in the forecast. Never present it as a surf advisory or safety alert.
+Higher means lower confidence in the forecast. Not meant for end users.
 
 ---
 
