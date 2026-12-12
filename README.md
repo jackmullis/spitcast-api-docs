@@ -4,6 +4,8 @@ Welcome to the Spitcast API. This API provides surf forecasts and ocean conditio
 
 All endpoints are public `GET` requests that return JSON. No API key is needed.
 
+Machine-readable spec: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1).
+
 ---
 
 ## Conventions
@@ -262,7 +264,53 @@ Water temperature data from NOAA's National Data Buoy Center.
 
 Returns one object, the latest reading: `wtmp` (water temperature, °C), `recorded_ndbc_id` (the NDBC buoy number), and `date_gmt` (time of the reading).
 
+#### Monthly Water Temperature
+
+Typical water temperature for each calendar month, from the county's NDBC buoy over recent complete years. Use it to say whether today's water is warmer or colder than usual.
+
+**Endpoint Format:**  
+`https://api.spitcast.com/api/buoy_ndbc_monthly_stats/{county_id}`
+
+**Example:**  
+`https://api.spitcast.com/api/buoy_ndbc_monthly_stats/1`
+
+Returns up to 12 records, one per month. Months with no readings are left out.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `county_id`, `county_name` | | County |
+| `month` | int | Calendar month, 1–12 |
+| `wtmp_mean` | number | Mean water temperature, °C |
+| `wtmp_p25`, `wtmp_p75` | number | 25th and 75th percentiles, °C. Half of readings fall between them |
+| `count` | int | Readings behind the statistics |
+| `ndbc_id` | int | The NDBC buoy number |
+| `year_from`, `year_to` | int | The years the statistics cover |
+| `years_covered` | int[] | Years that actually had readings for this month |
+| `generated_at` | int | When the record was computed, epoch seconds |
+
 [NDBC Info](https://www.ndbc.noaa.gov/)
+
+---
+
+### 🏖️ Monthly Sandflow
+
+Each spot's typical sandflow [shape](#shape-surf-quality) for each calendar month, over recent complete years. Sandflow is one of the four forecast inputs; it reflects how rain and swell have moved sand at the spot, so it shows which months a spot's sandbars tend to be good.
+
+**Endpoint Format:**  
+`https://api.spitcast.com/api/buoy_sandflow_monthly_stats/{county_id}`
+
+**Example:**  
+`https://api.spitcast.com/api/buoy_sandflow_monthly_stats/1`
+
+Returns up to 12 records, one per month. Months with no readings are left out.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `county_id`, `county_name` | | County |
+| `month` | int | Calendar month, 1–12 |
+| `spots` | object | Spot ID (as a string) → that month's typical sandflow [shape](#shape-surf-quality). Spots without sandflow data are left out |
+| `one_year_qpf_mean`, `one_year_hst_mean` | number | Internal model inputs |
+| `count`, `year_from`, `year_to`, `years_covered`, `generated_at` | | Same as [Monthly Water Temperature](#monthly-water-temperature) |
 
 ---
 

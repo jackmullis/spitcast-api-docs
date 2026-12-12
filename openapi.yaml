@@ -1,0 +1,698 @@
+openapi: 3.1.0
+info:
+  title: Spitcast API
+  version: 1.0.0
+  summary: Surf forecasts and ocean conditions for California surf spots.
+  description: |
+    Surf forecasts and ocean condition data for California surf spots, from NOAA sources and
+    Spitcast's own forecast engine. Every endpoint is a public `GET` that returns JSON. No API
+    key is needed.
+
+    Conventions that apply to every endpoint:
+
+    - Dates in paths are `{year}/{month}/{day}` with no zero padding, e.g. `2025/3/14`.
+    - `timestamp` is Unix epoch **seconds**, UTC.
+    - `date_gmt` is `{yy, mm, dd, hh}` in UTC; `date_local` is `{yy, mm, dd[, hh]}` in `America/Los_Angeles`.
+    - `coordinates` are **`[longitude, latitude]`** (GeoJSON order).
+    - Heights are **meters** unless the field name says otherwise (`size_ft`).
+    - Directions are degrees true (0 = N, 90 = E). For wind and swell, the direction it comes **from**.
+    - Dated hourly endpoints return ~15 days of hourly records starting at local midnight of the requested date (361 records).
+    - Records carry an `_id`. It's an internal key; don't rely on its format.
+
+    Prose documentation, including worked examples:
+    https://github.com/jackmullis/spitcast-api-docs#readme
+
+    Use of the API is subject to the Terms of Use:
+    https://github.com/jackmullis/spitcast-api-docs#terms-of-use
+servers:
+  - url: https://api.spitcast.com/api
+security: []
+tags:
+  - name: Spots
+    description: The list of forecast spots.
+  - name: Surf forecast
+    description: Spitcast's surf forecasts, per spot.
+  - name: Swell
+    description: NOAA WAVEWATCH III swell, per county.
+  - name: Wind
+    description: NOAA NDFD wind, per county.
+  - name: Tide
+    description: NOAA tide predictions, per county.
+  - name: Water temperature
+    description: NOAA NDBC water temperature, per county.
+  - name: Sandflow
+    description: How sand movement affects each spot, by month.
+
+paths:
+  /spot:
+    get:
+      tags: [Spots]
+      operationId: listSpots
+      summary: List surf spots
+      description: A (growing) list of California surf spots that Spitcast forecasts.
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: All spots.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Spot' }
+              example:
+                - _id: 652
+                  coast_order: '01-01'
+                  coordinates: [-124.2144472484002, 41.86938356954192]
+                  county_id: 40
+                  field_data_count: 0
+                  spot_id_char: smith-river-kellog-road-crescent-city-ca
+                  spot_name: Smith River Kellog Road
+                  street_address: 900 Kellogg Rd, Crescent City, CA 95531, USA
+
+  /spot_forecast_daily_by_day/{year}/{month}/{day}:
+    get:
+      tags: [Surf forecast]
+      operationId: getDailyForecastAllSpots
+      summary: Daily surf forecast for all spots
+      description: |
+        One record per spot for a single day, bucketed into six 4-hour windows. Use it to compare or
+        rank spots statewide in one request (~130 KB). Spots without a forecast for that day are left out.
+
+        To pick a spot's best window for a surfable day, take the daytime windows (`04_08` through
+        `16_20`) and choose the one with the highest `shape`. Break ties with the size closest to what
+        you want.
+      parameters:
+        - $ref: '#/components/parameters/year'
+        - $ref: '#/components/parameters/month'
+        - $ref: '#/components/parameters/day'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: One record per forecast spot.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DailySpotForecast' }
+              example:
+                - _id: 109-2026-12-12
+                  spot_id: 109
+                  spot_name: Dillon Beach
+                  spot_id_char: dillon-beach-ca
+                  coordinates: [-122.9722060745764, 38.25173671724974]
+                  coast_order: '05-01'
+                  date_local: { yy: 2026, mm: 12, dd: 12 }
+                  timestamp: 1797062400
+                  warnings: 24
+                  is_not_dom: 0
+                  has_hot: true
+                  '00_04': { shape: 1.0, size: 1.9242 }
+                  '04_08': { shape: 0.5, size: 1.7341 }
+                  '08_12': { shape: 1.0, size: 1.5744, hot: true }
+                  '12_16': { shape: 1.0, size: 1.5744, hot: true }
+                  '16_20': { shape: 0.5, size: 1.5820 }
+                  '20_24': { shape: 1.0, size: 1.6048 }
+
+  /spot_forecast/{spot_id}/{year}/{month}/{day}:
+    get:
+      tags: [Surf forecast]
+      operationId: getHourlySpotForecast
+      summary: Hourly surf forecast for one spot
+      description: ~15 days of hourly records (~200 KB) starting at the requested date. Filter on `date_local` for a single day.
+      parameters:
+        - $ref: '#/components/parameters/spot_id'
+        - $ref: '#/components/parameters/year'
+        - $ref: '#/components/parameters/month'
+        - $ref: '#/components/parameters/day'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: Hourly forecast records.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/HourlySpotForecast' }
+              example:
+                - _id: 1_1797062400
+                  spot_id: 1
+                  timestamp: 1797062400
+                  date_gmt: { yy: 2026, mm: 12, dd: 12, hh: 8 }
+                  date_local: { yy: 2026, mm: 12, dd: 12, hh: 0 }
+                  shape: 1.0
+                  shape_list:
+                    - { source: swell, value: 1.0, influence: 11 }
+                    - { source: wind, value: 1.0, influence: 11 }
+                    - { source: sandflow, value: 0.5, influence: 6 }
+                    - { source: tide, value: 1.0, influence: 6 }
+                  size: 1.6040
+                  size_ft: 5.2625
+                  size_list:
+                    - { size_meters: 1.6040, shape: 1.0 }
+                    - { size_meters: 0.4791, shape: 1.0 }
+                  is_dom: true
+                  warnings: []
+
+  /buoy_ww3/{county_id}/{year}/{month}/{day}:
+    get:
+      tags: [Swell]
+      operationId: getSwellForecast
+      summary: Swell forecast for a county
+      description: |
+        NOAA WAVEWATCH III data, regionally parsed by county. ~15 days of hourly records.
+        See https://polar.ncep.noaa.gov/waves/wavewatch/
+      parameters:
+        - $ref: '#/components/parameters/county_id'
+        - $ref: '#/components/parameters/year'
+        - $ref: '#/components/parameters/month'
+        - $ref: '#/components/parameters/day'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: Hourly swell records.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SwellHour' }
+              example:
+                - _id: 1_1797062400
+                  county_id: 1
+                  timestamp: 1797062400
+                  date_gmt: { yy: 2026, mm: 12, dd: 12, hh: 8 }
+                  hst: 3.02
+                  dom: { hs: 3.01, tp: 13.3, dir: 126.0 }
+                  '0': { hs: 3.01, tp: 13.3, dir: 126.0 }
+                  '1': { hs: 0.26, tp: 14.4, dir: 6.0 }
+                  '2': { hs: null, tp: null, dir: null }
+                  '3': { hs: null, tp: null, dir: null }
+                  '4': { hs: null, tp: null, dir: null }
+                  '5': { hs: null, tp: null, dir: null }
+
+  /buoy_ndfd/{county_id}/{year}/{month}/{day}:
+    get:
+      tags: [Wind]
+      operationId: getWindForecast
+      summary: Wind forecast for a county
+      description: |
+        Wind forecast from NOAA's National Digital Forecast Database. ~15 days of hourly records.
+
+        When summarizing a day's wind direction, use a speed-weighted circular mean. A plain average of
+        degrees is wrong near north (350° and 10° average to 180°).
+        See https://graphical.weather.gov/
+      parameters:
+        - $ref: '#/components/parameters/county_id'
+        - $ref: '#/components/parameters/year'
+        - $ref: '#/components/parameters/month'
+        - $ref: '#/components/parameters/day'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: Hourly wind records.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WindHour' }
+              example:
+                - _id: 1_1797062400
+                  county_id: 1
+                  timestamp: 1797062400
+                  date_gmt: { yy: 2026, mm: 12, dd: 12, hh: 8 }
+                  wspd: 4.0
+                  wgust: 12.0
+                  wdir: 350.0
+                  qpf: 0.0
+                  stubbed_wind: false
+                  stubbed_rain: false
+
+  /buoy_ndfd_stats_2/{county_id}:
+    get:
+      tags: [Wind]
+      operationId: getWindNormals
+      summary: All-time wind statistics for a county
+      description: Use these to say whether a day is windier than usual.
+      parameters:
+        - $ref: '#/components/parameters/county_id'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: The county's wind normals.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WindNormals' }
+              example:
+                _id: 1
+                count: 172690
+                wspd_avg: 5.58
+                wspd_min: 0.0
+                wspd_max: 35.0
+                wdir_avg: 204.72
+                wdir_min: 0.0
+                wdir_max: 360.0
+
+  /buoy_tide/{county_id}/{year}/{month}/{day}:
+    get:
+      tags: [Tide]
+      operationId: getTideForecast
+      summary: Tide predictions for a county
+      description: |
+        Tide predictions from NOAA Tides & Currents. ~15 days of hourly predictions. Highs and lows
+        derived from this hourly series are accurate only to about an hour.
+        See https://tidesandcurrents.noaa.gov/
+      parameters:
+        - $ref: '#/components/parameters/county_id'
+        - $ref: '#/components/parameters/year'
+        - $ref: '#/components/parameters/month'
+        - $ref: '#/components/parameters/day'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: Hourly tide predictions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TideHour' }
+              example:
+                - _id: 1_1797062400
+                  county_id: 1
+                  timestamp: 1797062400
+                  date_gmt: { yy: 2026, mm: 12, dd: 12, hh: 8 }
+                  pr: 1.021
+
+  /buoy_ndbc/{county_id}/{year}/{month}/{day}:
+    get:
+      tags: [Water temperature]
+      operationId: getWaterTemperature
+      summary: Latest water temperature for a county
+      description: |
+        The latest reading from NOAA's National Data Buoy Center.
+        See https://www.ndbc.noaa.gov/
+      parameters:
+        - $ref: '#/components/parameters/county_id'
+        - $ref: '#/components/parameters/year'
+        - $ref: '#/components/parameters/month'
+        - $ref: '#/components/parameters/day'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: The latest reading.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WaterTemp' }
+              example:
+                _id: 1_1797098400
+                wtmp: 18.2
+                recorded_ndbc_id: 46236
+                date_gmt: { yy: 2026, mm: 12, dd: 12, hh: 18 }
+
+  /buoy_ndbc_monthly_stats/{county_id}:
+    get:
+      tags: [Water temperature]
+      operationId: getWaterTemperatureMonthly
+      summary: Typical water temperature by month for a county
+      description: |
+        One record per calendar month, from the county's NDBC buoy over recent complete years. Months
+        with no readings are left out, so expect up to 12 records.
+      parameters:
+        - $ref: '#/components/parameters/county_id'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: Monthly water temperature statistics.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WaterTempMonthly' }
+              example:
+                - _id: 1_1
+                  county_id: 1
+                  county_name: Santa Cruz
+                  ndbc_id: 46236
+                  month: 1
+                  year_from: 2021
+                  year_to: 2025
+                  years_covered: [2021, 2022, 2023, 2024, 2025]
+                  count: 2806
+                  wtmp_mean: 12.78
+                  wtmp_p25: 12.3
+                  wtmp_p75: 13.2
+                  generated_at: 1791836524
+
+  /buoy_sandflow_monthly_stats/{county_id}:
+    get:
+      tags: [Sandflow]
+      operationId: getSandflowMonthly
+      summary: Typical sandflow shape by month for each spot in a county
+      description: |
+        One record per calendar month over recent complete years. `spots` gives each spot's typical
+        sandflow shape for that month. Months with no readings are left out, so expect up to 12 records.
+      parameters:
+        - $ref: '#/components/parameters/county_id'
+      responses:
+        '403':
+          $ref: '#/components/responses/NoData'
+        '200':
+          description: Monthly sandflow statistics.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SandflowMonthly' }
+              example:
+                - _id: 1_1
+                  county_id: 1
+                  county_name: Santa Cruz
+                  month: 1
+                  year_from: 2021
+                  year_to: 2025
+                  years_covered: [2021, 2022, 2023, 2024, 2025]
+                  count: 3720
+                  one_year_qpf_mean: 82.4225
+                  one_year_hst_mean: 8844.777
+                  spots: { '1': 0.0, '10': 0.5 }
+                  generated_at: 1791995572
+
+components:
+  responses:
+    NoData:
+      description: |
+        No data for these parameters, for example an unknown ID or a date with no forecast. The API is
+        served from S3 through CloudFront, so a missing record returns `403` with an XML error body,
+        not `404`.
+      content:
+        application/xml:
+          schema: { type: string }
+
+  parameters:
+    county_id:
+      name: county_id
+      in: path
+      required: true
+      description: |
+        County ID. Wind, tide, swell and water-temperature data are per county, and every spot belongs
+        to one county (`county_id` on `/spot`).
+
+        40 Del Norte, 2 Humboldt, 3 Mendocino, 4 Sonoma, 5 Marin, 6 San Francisco, 7 San Mateo,
+        1 Santa Cruz, 8 Monterey, 9 San Luis Obispo, 10 Santa Barbara, 11 Ventura, 12 Los Angeles,
+        13 Orange, 14 San Diego.
+      schema:
+        type: integer
+        enum: [40, 2, 3, 4, 5, 6, 7, 1, 8, 9, 10, 11, 12, 13, 14]
+      example: 1
+    spot_id:
+      name: spot_id
+      in: path
+      required: true
+      description: Spot ID, the `_id` from `/spot`.
+      schema: { type: integer }
+      example: 1
+    year:
+      name: year
+      in: path
+      required: true
+      description: Four-digit year.
+      schema: { type: integer }
+      example: 2025
+    month:
+      name: month
+      in: path
+      required: true
+      description: Month, 1–12, not zero-padded.
+      schema: { type: integer, minimum: 1, maximum: 12 }
+      example: 3
+    day:
+      name: day
+      in: path
+      required: true
+      description: Day of the month, 1–31, not zero-padded.
+      schema: { type: integer, minimum: 1, maximum: 31 }
+      example: 14
+
+  schemas:
+    Id:
+      description: Internal record key. Don't rely on its format.
+      type: [string, integer]
+
+    DateGmt:
+      description: The hour in UTC.
+      type: object
+      required: [yy, mm, dd, hh]
+      properties:
+        yy: { type: integer }
+        mm: { type: integer }
+        dd: { type: integer }
+        hh: { type: integer }
+
+    DateLocal:
+      description: The day, or hour, in `America/Los_Angeles`.
+      type: object
+      required: [yy, mm, dd]
+      properties:
+        yy: { type: integer }
+        mm: { type: integer }
+        dd: { type: integer }
+        hh: { type: integer }
+
+    Coordinates:
+      description: '`[longitude, latitude]`, GeoJSON order.'
+      type: array
+      items: { type: number }
+      minItems: 2
+      maxItems: 2
+
+    Shape:
+      description: |
+        Spitcast's surf quality rating, from `0` to `2` in steps of `0.5`.
+        Below 0.5 is Poor, 0.5 to below 1.0 is Poor-Fair, 1.0 is Fair, above 1.0 is Good.
+      type: number
+      enum: [0, 0.5, 1, 1.5, 2]
+
+    Size:
+      description: |
+        Forecast wave face height in **meters**, as a single center estimate. Spitcast.com shows a range:
+        `min_ft = round((size - size / 4.5) * 3.28084)`, `max_ft = round((size + size / 4.5) * 3.28084)`.
+        When comparing to a preferred height, check whether that range overlaps it.
+      type: number
+
+    Spot:
+      type: object
+      required: [_id, spot_name, spot_id_char, county_id, coordinates]
+      properties:
+        _id: { type: integer, description: 'Spot ID, used as `{spot_id}` in other endpoints.' }
+        spot_name: { type: string, description: Display name. }
+        spot_id_char:
+          type: string
+          description: 'URL slug. The spot page is `https://www.spitcast.com/surf-report/s/{spot_id_char}`.'
+        county_id: { type: integer }
+        coordinates: { $ref: '#/components/schemas/Coordinates' }
+        street_address:
+          type: string
+          description: Nearest street address. The city is the second-to-last comma-separated part.
+        coast_order:
+          type: string
+          description: e.g. `"01-01"`. Sorting on this string orders spots along the coast north to south.
+        field_data_count:
+          type: integer
+          description: Internal. A low count signals the spot needs more field research. Not meant for end users.
+
+    DailyWindow:
+      type: object
+      required: [shape, size]
+      properties:
+        shape: { $ref: '#/components/schemas/Shape' }
+        size: { $ref: '#/components/schemas/Size' }
+        hot:
+          type: boolean
+          description: '`true` when conditions are in the top 10% for **this spot**, so it is relative. Omitted when not hot.'
+
+    DailySpotForecast:
+      type: object
+      required: [spot_id, date_local, timestamp]
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        spot_id: { type: integer }
+        spot_name: { type: string }
+        spot_id_char: { type: string }
+        coordinates: { $ref: '#/components/schemas/Coordinates' }
+        coast_order: { type: string }
+        date_local: { $ref: '#/components/schemas/DateLocal' }
+        timestamp: { type: integer, description: 'Local midnight of the forecast day, epoch seconds.' }
+        warnings:
+          type: integer
+          minimum: 0
+          maximum: 24
+          description: |
+            Number of local hours with missing input data (swell, wind, tide or sandflow). Higher means
+            lower forecast confidence. It is **not** a surf hazard or safety alert.
+        is_not_dom:
+          type: integer
+          description: Hours where the forecast is not driven by the dominant swell.
+        has_hot: { type: boolean, description: '`true` if any window is `hot`. May be omitted when false.' }
+        '00_04': { $ref: '#/components/schemas/DailyWindow', description: 'Night, 12–4 AM local.' }
+        '04_08': { $ref: '#/components/schemas/DailyWindow', description: 'Early AM, 4–8 AM local.' }
+        '08_12': { $ref: '#/components/schemas/DailyWindow', description: 'Mid AM, 8 AM–12 PM local.' }
+        '12_16': { $ref: '#/components/schemas/DailyWindow', description: 'Afternoon, 12–4 PM local.' }
+        '16_20': { $ref: '#/components/schemas/DailyWindow', description: 'Evening, 4–8 PM local.' }
+        '20_24': { $ref: '#/components/schemas/DailyWindow', description: 'Night, 8 PM–12 AM local.' }
+
+    HourlySpotForecast:
+      type: object
+      required: [spot_id, timestamp, shape, size]
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        spot_id: { type: integer }
+        timestamp: { type: integer }
+        date_gmt: { $ref: '#/components/schemas/DateGmt' }
+        date_local: { $ref: '#/components/schemas/DateLocal' }
+        shape: { $ref: '#/components/schemas/Shape' }
+        shape_list:
+          type: array
+          description: Each input's contribution to `shape`.
+          items:
+            type: object
+            properties:
+              source: { type: string, enum: [swell, wind, tide, sandflow] }
+              value: { $ref: '#/components/schemas/Shape' }
+              influence: { type: number, description: The input's weight. }
+        size: { $ref: '#/components/schemas/Size' }
+        size_ft: { type: number, description: '`size` in feet.' }
+        size_list:
+          type: array
+          description: Height from each swell component.
+          items:
+            type: object
+            properties:
+              size_meters: { type: number }
+              shape: { $ref: '#/components/schemas/Shape' }
+        is_dom: { type: boolean, description: '`true` when the forecast is driven by the dominant swell.' }
+        warnings:
+          type: array
+          items: { type: string, enum: [swell, wind, tide, sandflow] }
+          description: |
+            Inputs that lacked data this hour. Empty means full confidence. It is **not** a surf hazard or
+            safety alert.
+
+    SwellComponent:
+      type: object
+      description: One swell. All three fields are `null` when the component is absent.
+      properties:
+        hs: { type: [number, 'null'], description: 'Significant height, meters.' }
+        tp: { type: [number, 'null'], description: 'Peak period, seconds.' }
+        dir: { type: [number, 'null'], description: 'Direction the swell comes from, degrees true.' }
+
+    SwellHour:
+      type: object
+      required: [county_id, timestamp]
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        county_id: { type: integer }
+        timestamp: { type: integer }
+        date_gmt: { $ref: '#/components/schemas/DateGmt' }
+        hst: { type: [number, 'null'], description: 'Combined significant wave height of all swells, meters.' }
+        dom: { $ref: '#/components/schemas/SwellComponent', description: Dominant swell. }
+        '0': { $ref: '#/components/schemas/SwellComponent' }
+        '1': { $ref: '#/components/schemas/SwellComponent' }
+        '2': { $ref: '#/components/schemas/SwellComponent' }
+        '3': { $ref: '#/components/schemas/SwellComponent' }
+        '4': { $ref: '#/components/schemas/SwellComponent' }
+        '5': { $ref: '#/components/schemas/SwellComponent' }
+
+    WindHour:
+      type: object
+      required: [county_id, timestamp]
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        county_id: { type: integer }
+        timestamp: { type: integer }
+        date_gmt: { $ref: '#/components/schemas/DateGmt' }
+        wspd: { type: [number, 'null'], description: 'Sustained wind speed, mph.' }
+        wgust: { type: [number, 'null'], description: 'Gust speed, mph.' }
+        wdir: { type: [number, 'null'], description: 'Direction the wind blows from, degrees true.' }
+        qpf: { type: [number, 'null'], description: "Quantitative Precipitation Forecast, passed through unchanged from NOAA's NDFD." }
+        stubbed_wind:
+          type: boolean
+          description: '`true` when the wind is filler rather than a real forecast (common on later days). Treat as low confidence.'
+        stubbed_rain: { type: boolean, description: 'Same as `stubbed_wind`, for `qpf`.' }
+
+    WindNormals:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        count: { type: integer }
+        wspd_avg: { type: number, description: mph }
+        wspd_min: { type: number, description: mph }
+        wspd_max: { type: number, description: mph }
+        wdir_avg: { type: number, description: degrees }
+        wdir_min: { type: number, description: degrees }
+        wdir_max: { type: number, description: degrees }
+
+    TideHour:
+      type: object
+      required: [county_id, timestamp, pr]
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        county_id: { type: integer }
+        timestamp: { type: integer }
+        date_gmt: { $ref: '#/components/schemas/DateGmt' }
+        pr:
+          type: number
+          description: Predicted tide height in meters above MLLW (NOAA's datum). Negative means a minus tide.
+
+    WaterTemp:
+      type: object
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        wtmp: { type: number, description: 'Water temperature, °C.' }
+        recorded_ndbc_id: { type: integer, description: The NDBC buoy number. }
+        date_gmt: { $ref: '#/components/schemas/DateGmt' }
+
+    MonthlyStatsBase:
+      type: object
+      required: [county_id, month]
+      properties:
+        _id: { $ref: '#/components/schemas/Id' }
+        county_id: { type: integer }
+        county_name: { type: string }
+        month: { type: integer, minimum: 1, maximum: 12 }
+        year_from: { type: integer, description: First year of the window. }
+        year_to: { type: integer, description: Last year of the window. }
+        years_covered:
+          type: array
+          items: { type: integer }
+          description: Years that actually had readings for this month.
+        count: { type: integer, description: Readings behind the statistics. }
+        generated_at: { type: integer, description: 'When the record was computed, epoch seconds.' }
+
+    WaterTempMonthly:
+      allOf:
+        - $ref: '#/components/schemas/MonthlyStatsBase'
+        - type: object
+          properties:
+            ndbc_id: { type: [integer, 'null'], description: The county's NDBC buoy number. }
+            wtmp_mean: { type: number, description: 'Mean water temperature, °C.' }
+            wtmp_p25: { type: number, description: '25th percentile, °C.' }
+            wtmp_p75: { type: number, description: '75th percentile, °C.' }
+
+    SandflowMonthly:
+      allOf:
+        - $ref: '#/components/schemas/MonthlyStatsBase'
+        - type: object
+          properties:
+            one_year_qpf_mean: { type: number, description: Internal model input. }
+            one_year_hst_mean: { type: number, description: Internal model input. }
+            spots:
+              type: object
+              description: Spot ID (as a string) to that month's typical sandflow shape.
+              additionalProperties: { $ref: '#/components/schemas/Shape' }
