@@ -2,6 +2,9 @@ openapi: 3.1.0
 info:
   title: Spitcast API
   version: 1.0.0
+  license:
+    name: MIT
+    identifier: MIT
   summary: Surf forecasts and ocean conditions for California surf spots.
   description: |
     Surf forecasts and ocean condition data for California surf spots, from NOAA sources and

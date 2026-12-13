@@ -343,3 +343,5 @@ curl -s https://api.spitcast.com/api/spot_forecast_daily_by_day/2025/3/14 \
 
 5. **Share what you build**  
    I’d love to see how you use this data. Feel free to reach out or share your projects!
+
+The documentation and OpenAPI spec in this repo are [MIT-licensed](LICENSE). Data served by the API is covered by the terms above.
